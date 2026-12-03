@@ -72,6 +72,17 @@ function expandUserDirectory(path) {
 
 const uniqueFileHints = new Map();
 const UNIQUE_FILE_PROBE_LIMIT = 10000;
+const UNIQUE_FILE_HINT_LIMIT = 256;
+
+function rememberUniqueFileHint(key, nextSuffix) {
+    uniqueFileHints.set(key, nextSuffix);
+    while (uniqueFileHints.size > UNIQUE_FILE_HINT_LIMIT) {
+        const oldest = uniqueFileHints.keys().next().value;
+        if (oldest === undefined)
+            break;
+        uniqueFileHints.delete(oldest);
+    }
+}
 
 async function createUniqueFileAsync(directory, basename) {
     const key = `${directory.get_path()}\u0000${basename}`;
@@ -82,7 +93,7 @@ async function createUniqueFileAsync(directory, basename) {
         try {
             const stream = await file.create_async(
                 Gio.FileCreateFlags.NONE, GLib.PRIORITY_DEFAULT, null);
-            uniqueFileHints.set(key, suffix + 1);
+            rememberUniqueFileHint(key, suffix + 1);
             return {file, stream};
         } catch (error) {
             if (isGioError(error, Gio.IOErrorEnum.EXISTS))
@@ -145,6 +156,8 @@ async function readHistoryFileAsync(filePath) {
 async function preserveCorruptHistoryAsync(file, contents) {
     console.warn('Screenshot history index is unreadable; reinitializing it (a copy was kept).');
     const backup = Gio.File.new_for_path(`${file.get_path()}.corrupt`);
+    if (backup.query_exists(null))
+        return;
     try {
         await backup.replace_contents_bytes_async(
             GLib.Bytes.new(contents),
