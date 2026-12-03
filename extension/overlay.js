@@ -287,18 +287,22 @@ class SnippingOverlay extends St.Widget {
                 .filter(Boolean)
                 .reverse();
 
-            // Only the top-most window under the frozen pointer owns the cursor sprite.
+            const [pointerX, pointerY] = global.get_pointer();
+
+            // The snapshot cursor point is the pixel-aligned draw origin of the cursor
+            // sprite, which can fall into a neighbouring window near a window edge.
+            // Window ownership for the pointer sprite therefore follows the real
+            // pointer position, while capture composition keeps using the draw origin.
             if (snapshot.cursorPoint) {
                 const cursorOwner = rectForPoint(
                     this._windowEntries,
-                    snapshot.cursorPoint.x,
-                    snapshot.cursorPoint.y
+                    pointerX,
+                    pointerY
                 );
                 if (cursorOwner)
                     cursorOwner.ownsCursor = true;
             }
 
-            const [pointerX, pointerY] = global.get_pointer();
             this._activeMonitor = rectForPoint(this._monitorRects, pointerX, pointerY) ??
                 Main.layoutManager.primaryMonitor ??
                 stageBounds;

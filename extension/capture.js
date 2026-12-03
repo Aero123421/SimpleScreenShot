@@ -70,13 +70,19 @@ function expandUserDirectory(path) {
     return path;
 }
 
+const uniqueFileHints = new Map();
+const UNIQUE_FILE_PROBE_LIMIT = 10000;
+
 async function createUniqueFileAsync(directory, basename) {
-    for (let suffix = 0; suffix < 10000; suffix++) {
+    const key = `${directory.get_path()}\u0000${basename}`;
+    const start = uniqueFileHints.get(key) ?? 0;
+    for (let suffix = start; suffix < start + UNIQUE_FILE_PROBE_LIMIT; suffix++) {
         const tail = suffix === 0 ? '' : `-${suffix + 1}`;
         const file = directory.get_child(`${basename}${tail}.png`);
         try {
             const stream = await file.create_async(
                 Gio.FileCreateFlags.NONE, GLib.PRIORITY_DEFAULT, null);
+            uniqueFileHints.set(key, suffix + 1);
             return {file, stream};
         } catch (error) {
             if (isGioError(error, Gio.IOErrorEnum.EXISTS))

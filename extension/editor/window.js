@@ -59,6 +59,8 @@ function isDismissedError(error) {
 }
 
 function isConflictError(error) {
+    if (error?.isEtagConflict)
+        return true;
     return error instanceof GLib.Error && (
         error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG) ||
         error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS)
