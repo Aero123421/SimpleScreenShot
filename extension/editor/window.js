@@ -190,11 +190,16 @@ class EditorWindow extends Adw.ApplicationWindow {
         this._setupDropTarget();
 
         const entries = this._loadHistory();
-        const initial = inputPath ??
-            entries.find(entry => Gio.File.new_for_path(entry.path).query_exists(null))?.path ??
-            null;
-        if (initial)
-            this._loadFile(initial);
+        if (inputPath) {
+            this._loadFile(inputPath);
+        } else {
+            for (const entry of entries) {
+                if (this._isReadableImage(entry.path)) {
+                    this._loadFile(entry.path);
+                    break;
+                }
+            }
+        }
         this._syncActions();
 
         this.connect('close-request', () => {
@@ -1028,6 +1033,15 @@ class EditorWindow extends Adw.ApplicationWindow {
             return;
         }
         this._confirmDiscard(() => this._loadFile(path));
+    }
+
+    _isReadableImage(path) {
+        try {
+            const [format] = GdkPixbuf.Pixbuf.get_file_info(path);
+            return Boolean(format);
+        } catch (_error) {
+            return false;
+        }
     }
 
     _loadFile(path) {

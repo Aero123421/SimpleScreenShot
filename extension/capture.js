@@ -271,7 +271,13 @@ export class CaptureService {
         }
 
         const savedPermanently = this._settings.get_boolean('save-copies');
-        const file = await this._writeCaptureAsync(bytes, savedPermanently);
+        let file;
+        try {
+            file = await this._writeCaptureAsync(bytes, savedPermanently);
+        } catch (error) {
+            error.copiedToClipboard = copiedToClipboard;
+            throw error;
+        }
         if (!shouldContinue()) {
             if (!savedPermanently) {
                 try {

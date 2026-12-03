@@ -197,7 +197,12 @@ export default class SimpleScreenshotExtension extends Extension {
         } catch (error) {
             if (sessionId === this._sessionId) {
                 console.error(`Unable to save screenshot: ${error.message}`);
-                Main.notifyError('Simple ScreenShot', error.message);
+                const note = error.copiedToClipboard === true
+                    ? t('saveFailedCopiedNote')
+                    : t('saveFailedNotCopiedNote');
+                Main.notifyError(
+                    'Simple ScreenShot',
+                    `${error.message}\n${note}`);
             }
         }
     }

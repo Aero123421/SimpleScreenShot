@@ -85,7 +85,11 @@ curl -fsSL https://raw.githubusercontent.com/Aero123421/SimpleScreenShot/main/sc
 sh scripts/uninstall.sh
 ```
 
-リポジトリを手元に持っていない場合は、Extensions アプリから「Simple ScreenShot」を削除してください。
+リポジトリを手元に持っていない場合は、Extensions アプリから「Simple ScreenShot」を削除してください。この方法で拡張だけを削除した場合、オンラインインストール時に作成されるエディタの起動項目（`~/.local/share/applications/io.github.simple_screenshot.Editor.desktop`）は残るため、あわせて次のコマンドで削除してください:
+
+```bash
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.simple_screenshot.Editor.desktop"
+```
 
 ---
 
