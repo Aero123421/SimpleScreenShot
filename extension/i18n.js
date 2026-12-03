@@ -27,6 +27,7 @@ export const strings = {
     edit: ['Edit', '編集'],
     saveFailedCopiedNote: ['The file was not saved, but the image was copied to the clipboard.', 'ファイルは保存できませんでしたが、画像はクリップボードにコピー済みです。'],
     saveFailedNotCopiedNote: ['The file was not saved and the image was not copied to the clipboard.', 'ファイルは保存できず、画像はクリップボードにもコピーされていません。'],
+    captureMissingBody: ['This capture was cleaned up with the screenshot history and is no longer available.', 'この撮影は履歴の整理とともに削除され、現在は利用できません。'],
     showFiles: ['Show in Files', 'ファイルで表示'],
     area: ['Capture area', '領域を撮影'],
     captureWindow: ['Capture window', 'ウィンドウを撮影'],

@@ -924,6 +924,9 @@ class EditorWindow extends Adw.ApplicationWindow {
             thumbBox.append(picture);
             box.append(thumbBox);
 
+            row.thumbnailPicture = picture;
+            row.createdAt = entry.createdAt;
+
             this._loadThumbnailAsync(entry.path, picture, row, token);
 
             box.append(new Gtk.Label({
@@ -933,21 +936,16 @@ class EditorWindow extends Adw.ApplicationWindow {
                 css_classes: ['caption-heading'],
             }));
 
-            const dims = this._knownDimensions.get(entry.path) ??
-                (entry.width && entry.height ? {width: entry.width, height: entry.height} : null);
-            const metaParts = [];
-            if (dims)
-                metaParts.push(`${Math.round(dims.width)} × ${Math.round(dims.height)}`);
-            const relative = formatRelativeTime(entry.createdAt);
-            if (relative)
-                metaParts.push(relative);
-            if (metaParts.length > 0) {
-                box.append(new Gtk.Label({
-                    label: metaParts.join(' • '),
+            const metaText = this._historyMetaText(entry);
+            if (metaText) {
+                const metaLabel = new Gtk.Label({
+                    label: metaText,
                     ellipsize: Pango.EllipsizeMode.END,
                     xalign: 0,
                     css_classes: ['caption', 'meta-label'],
-                }));
+                });
+                row.metaLabel = metaLabel;
+                box.append(metaLabel);
             }
 
             row.child = box;
@@ -957,6 +955,32 @@ class EditorWindow extends Adw.ApplicationWindow {
 
         this._syncHistoryHighlight();
         return entries;
+    }
+
+    _historyMetaText(entry, dims = null) {
+        const known = dims ?? this._knownDimensions.get(entry.path) ??
+            (entry.width && entry.height
+                ? {width: entry.width, height: entry.height}
+                : null);
+        const metaParts = [];
+        if (known)
+            metaParts.push(`${Math.round(known.width)} × ${Math.round(known.height)}`);
+        const relative = formatRelativeTime(entry.createdAt);
+        if (relative)
+            metaParts.push(relative);
+        return metaParts.join(' • ');
+    }
+
+    _refreshHistoryRow(path) {
+        const row = this._historyRows.find(item => item.capturePath === path);
+        const entry = this._historyEntries.find(item => item.path === path);
+        if (!row || !entry)
+            return;
+        const metaText = this._historyMetaText(entry);
+        if (row.metaLabel && metaText)
+            row.metaLabel.label = metaText;
+        if (row.thumbnailPicture)
+            this._loadThumbnailAsync(path, row.thumbnailPicture, row, this._historyLoadToken);
     }
 
     _loadThumbnailAsync(path, picture, row, token) {
@@ -985,8 +1009,21 @@ class EditorWindow extends Adw.ApplicationWindow {
                         return;
                     try {
                         const pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(pixResult);
-                        if (pixbuf)
+                        if (pixbuf) {
                             picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf));
+                            this._knownDimensions.set(path, {
+                                width: pixbuf.width,
+                                height: pixbuf.height,
+                            });
+                            if (row.metaLabel) {
+                                const metaText = this._historyMetaText({
+                                    path,
+                                    createdAt: row.createdAt,
+                                });
+                                if (metaText)
+                                    row.metaLabel.label = metaText;
+                            }
+                        }
                     } catch (_decodeError) {
                         // Leave frame blank if thumbnail cannot be decoded.
                     }
@@ -1303,7 +1340,7 @@ class EditorWindow extends Adw.ApplicationWindow {
             this._knownDimensions.set(path, {width: saved.width, height: saved.height});
             this._canvas.markSaved(path);
             this._toast(t('saved'));
-            this._loadHistory();
+            this._refreshHistoryRow(path);
             return true;
         } catch (error) {
             if (isConflictError(error))
@@ -1346,7 +1383,7 @@ class EditorWindow extends Adw.ApplicationWindow {
                 this._knownDimensions.set(path, {width: saved.width, height: saved.height});
                 this._canvas.markSaved(path);
                 this._toast(t('saved'));
-                this._loadHistory();
+                this._refreshHistoryRow(path);
                 return true;
             } catch (error) {
                 this._showError(t('saveFailed'), error.message);
@@ -1437,7 +1474,7 @@ class EditorWindow extends Adw.ApplicationWindow {
                     });
                     this._canvas.markSaved(targetPath);
                     this._toast(t('savedAs', {name: GLib.path_get_basename(targetPath)}));
-                    this._loadHistory();
+                    this._refreshHistoryRow(targetPath);
                     resolve(true);
                 } catch (error) {
                     if (isConflictError(error) && targetPath) {
