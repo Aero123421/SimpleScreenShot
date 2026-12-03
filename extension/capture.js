@@ -70,13 +70,30 @@ function expandUserDirectory(path) {
     return path;
 }
 
+const uniqueFileHints = new Map();
+const UNIQUE_FILE_PROBE_LIMIT = 10000;
+const UNIQUE_FILE_HINT_LIMIT = 256;
+
+function rememberUniqueFileHint(key, nextSuffix) {
+    uniqueFileHints.set(key, nextSuffix);
+    while (uniqueFileHints.size > UNIQUE_FILE_HINT_LIMIT) {
+        const oldest = uniqueFileHints.keys().next().value;
+        if (oldest === undefined)
+            break;
+        uniqueFileHints.delete(oldest);
+    }
+}
+
 async function createUniqueFileAsync(directory, basename) {
-    for (let suffix = 0; suffix < 10000; suffix++) {
+    const key = `${directory.get_path()}\u0000${basename}`;
+    const start = uniqueFileHints.get(key) ?? 0;
+    for (let suffix = start; suffix < start + UNIQUE_FILE_PROBE_LIMIT; suffix++) {
         const tail = suffix === 0 ? '' : `-${suffix + 1}`;
         const file = directory.get_child(`${basename}${tail}.png`);
         try {
             const stream = await file.create_async(
                 Gio.FileCreateFlags.NONE, GLib.PRIORITY_DEFAULT, null);
+            rememberUniqueFileHint(key, suffix + 1);
             return {file, stream};
         } catch (error) {
             if (isGioError(error, Gio.IOErrorEnum.EXISTS))
@@ -116,17 +133,41 @@ async function writeAllBytesAndCloseAsync(file, stream, bytes) {
 }
 
 async function readHistoryFileAsync(filePath) {
+    const file = Gio.File.new_for_path(filePath);
+    let contents;
     try {
-        const file = Gio.File.new_for_path(filePath);
-        const [contents] = await file.load_contents_async(null);
-        const parsed = JSON.parse(new TextDecoder().decode(contents));
-        if (!Array.isArray(parsed))
-            throw new Error('History index is not a JSON array');
-        return parsed;
+        [contents] = await file.load_contents_async(null);
     } catch (error) {
         if (isGioError(error, Gio.IOErrorEnum.NOT_FOUND))
             return [];
         throw error;
+    }
+    try {
+        const parsed = JSON.parse(new TextDecoder().decode(contents));
+        if (!Array.isArray(parsed))
+            throw new Error('History index is not a JSON array');
+        return parsed;
+    } catch (_parseError) {
+        await preserveCorruptHistoryAsync(file, contents);
+        return [];
+    }
+}
+
+async function preserveCorruptHistoryAsync(file, contents) {
+    console.warn('Screenshot history index is unreadable; reinitializing it (a copy was kept).');
+    const backup = Gio.File.new_for_path(`${file.get_path()}.corrupt`);
+    if (backup.query_exists(null))
+        return;
+    try {
+        await backup.replace_contents_bytes_async(
+            GLib.Bytes.new(contents),
+            null,
+            false,
+            Gio.FileCreateFlags.REPLACE_DESTINATION,
+            null
+        );
+    } catch (_error) {
+        // Best-effort backup of the unreadable history index.
     }
 }
 
@@ -170,13 +211,14 @@ function isPathInsideDirectory(filePath, directoryPath) {
     return typeof filePath === 'string' && filePath.startsWith(prefix);
 }
 
+let historyUpdateQueue = Promise.resolve();
+
 export class CaptureService {
     constructor(settings) {
         this._settings = settings;
         this._historyPath = GLib.build_filenamev([
             GLib.get_user_data_dir(), 'simple-screenshot', 'history.json',
         ]);
-        this._historyQueue = Promise.resolve();
     }
 
     async prepare() {
@@ -271,7 +313,13 @@ export class CaptureService {
         }
 
         const savedPermanently = this._settings.get_boolean('save-copies');
-        const file = await this._writeCaptureAsync(bytes, savedPermanently);
+        let file;
+        try {
+            file = await this._writeCaptureAsync(bytes, savedPermanently);
+        } catch (error) {
+            error.copiedToClipboard = copiedToClipboard;
+            throw error;
+        }
         if (!shouldContinue()) {
             if (!savedPermanently) {
                 try {
@@ -328,7 +376,7 @@ export class CaptureService {
             temporary: !savedPermanently,
         };
 
-        this._historyQueue = this._historyQueue
+        historyUpdateQueue = historyUpdateQueue
             .then(() => this._appendHistoryAsync(entry, limit))
             .catch(error => {
                 console.error(`Unable to update screenshot history: ${error.message}`);

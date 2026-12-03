@@ -35,9 +35,14 @@ else
 fi
 
 download_dir=$(mktemp -d)
+extension_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
+applications_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+desktop_file="$applications_dir/io.github.simple_screenshot.Editor.desktop"
+desktop_tmp="$desktop_file.tmp"
 cleanup() {
     rm -f "$download_dir/$archive_name" "$download_dir/$checksum_name"
     rmdir "$download_dir" 2>/dev/null || true
+    rm -f "$desktop_tmp"
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -52,11 +57,6 @@ curl --proto '=https' --tlsv1.2 -fsSL \
     sha256sum -c "$checksum_name"
 )
 
-gnome-extensions install --force "$download_dir/$archive_name"
-
-extension_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
-applications_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-desktop_file="$applications_dir/io.github.simple_screenshot.Editor.desktop"
 mkdir -p "$applications_dir"
 
 escaped_entry=$(escape_desktop_exec_arg "$extension_dir/editor/main.js")
@@ -65,7 +65,7 @@ escaped_entry=$(escape_desktop_exec_arg "$extension_dir/editor/main.js")
     printf '%s\n' 'Name=Simple ScreenShot Editor'
     printf '%s\n' 'Name[ja]=Simple ScreenShot エディタ'
     printf '%s\n' 'Comment=Annotate and share recent screenshots'
-    printf '%s\n' 'Comment[ja]=スクリーンショットへ注釈を付けて共有します'
+    printf '%s\n' 'Comment[ja]=スクリーンショットに注釈を付けて共有します'
     printf 'Exec=gjs -m "%s"\n' "$escaped_entry"
     printf '%s\n' 'Icon=camera-photo-symbolic'
     printf '%s\n' 'Terminal=false'
@@ -73,7 +73,17 @@ escaped_entry=$(escape_desktop_exec_arg "$extension_dir/editor/main.js")
     printf '%s\n' 'Categories=Graphics;2DGraphics;'
     printf '%s\n' 'Keywords=screenshot;snip;capture;annotation;'
     printf '%s\n' 'StartupNotify=true'
-} > "$desktop_file"
+} > "$desktop_tmp"
+
+if ! gnome-extensions install --force "$download_dir/$archive_name"; then
+    printf '%s\n' 'Could not install the extension; the editor launcher was not changed.' >&2
+    exit 1
+fi
+
+if ! mv "$desktop_tmp" "$desktop_file"; then
+    printf '%s\n' "The extension was installed, but the editor launcher could not be written to $desktop_file." >&2
+    exit 1
+fi
 
 update-desktop-database "$applications_dir" 2>/dev/null || true
 

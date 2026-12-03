@@ -197,7 +197,12 @@ export default class SimpleScreenshotExtension extends Extension {
         } catch (error) {
             if (sessionId === this._sessionId) {
                 console.error(`Unable to save screenshot: ${error.message}`);
-                Main.notifyError('Simple ScreenShot', error.message);
+                const note = error.copiedToClipboard === true
+                    ? t('saveFailedCopiedNote')
+                    : t('saveFailedNotCopiedNote');
+                Main.notifyError(
+                    'Simple ScreenShot',
+                    `${error.message}\n${note}`);
             }
         }
     }
@@ -241,8 +246,8 @@ export default class SimpleScreenshotExtension extends Extension {
         });
 
         if (filePath) {
-            notification.connect('activated', () => this.openEditor(filePath));
-            notification.addAction(t('edit'), () => this.openEditor(filePath));
+            notification.connect('activated', () => this.openEditorIfAvailable(filePath));
+            notification.addAction(t('edit'), () => this.openEditorIfAvailable(filePath));
         }
 
         if (result.savedPermanently && fileUri && filePath) {
@@ -251,6 +256,14 @@ export default class SimpleScreenshotExtension extends Extension {
         }
 
         source.addNotification(notification);
+    }
+
+    openEditorIfAvailable(filePath) {
+        if (!Gio.File.new_for_path(filePath).query_exists(null)) {
+            Main.notify(t('openFailed'), t('captureMissingBody'));
+            return;
+        }
+        this.openEditor(filePath);
     }
 
     openEditor(filePath = null) {

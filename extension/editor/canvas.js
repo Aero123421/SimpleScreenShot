@@ -449,6 +449,28 @@ export const ScreenshotCanvas = GObject.registerClass({
         const pngBytes = this.exportPngBytes();
         const data = pngBytes.toArray();
         const file = Gio.File.new_for_path(path);
+
+        // Re-verify the ETag immediately before replacing so an edit saved from the
+        // same original revision by another process is detected, not silently superseded.
+        if (!exclusive && expectedEtag !== null) {
+            let currentEtag = null;
+            try {
+                const info = file.query_info(
+                    'etag::value', Gio.FileQueryInfoFlags.NONE, null);
+                currentEtag = info.get_etag();
+            } catch (error) {
+                if (!(error instanceof GLib.Error) ||
+                    !error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                    throw error;
+            }
+            if (currentEtag !== expectedEtag) {
+                const error = new Error(
+                    'The file was changed by another program since it was opened');
+                error.isEtagConflict = true;
+                throw error;
+            }
+        }
+
         const stream = exclusive
             ? file.create(Gio.FileCreateFlags.NONE, null)
             : file.replace(expectedEtag, false, Gio.FileCreateFlags.NONE, null);

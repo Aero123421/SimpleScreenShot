@@ -59,6 +59,8 @@ function isDismissedError(error) {
 }
 
 function isConflictError(error) {
+    if (error?.isEtagConflict)
+        return true;
     return error instanceof GLib.Error && (
         error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG) ||
         error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS)
@@ -190,11 +192,16 @@ class EditorWindow extends Adw.ApplicationWindow {
         this._setupDropTarget();
 
         const entries = this._loadHistory();
-        const initial = inputPath ??
-            entries.find(entry => Gio.File.new_for_path(entry.path).query_exists(null))?.path ??
-            null;
-        if (initial)
-            this._loadFile(initial);
+        if (inputPath) {
+            this._loadFile(inputPath);
+        } else {
+            for (const entry of entries) {
+                if (this._isReadableImage(entry.path)) {
+                    this._loadFile(entry.path);
+                    break;
+                }
+            }
+        }
         this._syncActions();
 
         this.connect('close-request', () => {
@@ -919,6 +926,10 @@ class EditorWindow extends Adw.ApplicationWindow {
             thumbBox.append(picture);
             box.append(thumbBox);
 
+            row.thumbnailPicture = picture;
+            row.createdAt = entry.createdAt;
+            row.metaBox = box;
+
             this._loadThumbnailAsync(entry.path, picture, row, token);
 
             box.append(new Gtk.Label({
@@ -928,22 +939,7 @@ class EditorWindow extends Adw.ApplicationWindow {
                 css_classes: ['caption-heading'],
             }));
 
-            const dims = this._knownDimensions.get(entry.path) ??
-                (entry.width && entry.height ? {width: entry.width, height: entry.height} : null);
-            const metaParts = [];
-            if (dims)
-                metaParts.push(`${Math.round(dims.width)} × ${Math.round(dims.height)}`);
-            const relative = formatRelativeTime(entry.createdAt);
-            if (relative)
-                metaParts.push(relative);
-            if (metaParts.length > 0) {
-                box.append(new Gtk.Label({
-                    label: metaParts.join(' • '),
-                    ellipsize: Pango.EllipsizeMode.END,
-                    xalign: 0,
-                    css_classes: ['caption', 'meta-label'],
-                }));
-            }
+            this._updateHistoryMetaLabel(row, entry);
 
             row.child = box;
             this._historyList.append(row);
@@ -952,6 +948,80 @@ class EditorWindow extends Adw.ApplicationWindow {
 
         this._syncHistoryHighlight();
         return entries;
+    }
+
+    _historyMetaText(entry, dims = null) {
+        const known = dims ?? this._knownDimensions.get(entry.path) ??
+            (entry.width && entry.height
+                ? {width: entry.width, height: entry.height}
+                : null);
+        const metaParts = [];
+        if (known)
+            metaParts.push(`${Math.round(known.width)} × ${Math.round(known.height)}`);
+        const relative = formatRelativeTime(entry.createdAt);
+        if (relative)
+            metaParts.push(relative);
+        return metaParts.join(' • ');
+    }
+
+    _updateHistoryMetaLabel(row, entry) {
+        const metaText = this._historyMetaText(entry);
+        if (!metaText)
+            return;
+        if (!row.metaLabel) {
+            row.metaLabel = new Gtk.Label({
+                ellipsize: Pango.EllipsizeMode.END,
+                xalign: 0,
+                css_classes: ['caption', 'meta-label'],
+            });
+            row.metaBox?.append(row.metaLabel);
+        }
+        row.metaLabel.label = metaText;
+    }
+
+    _recordImageDimensions(path) {
+        let info;
+        try {
+            info = GdkPixbuf.Pixbuf.get_file_info(path);
+        } catch (_error) {
+            return;
+        }
+        const [format, width, height] = info;
+        if (!format || !width || !height)
+            return;
+        this._knownDimensions.set(path, {width, height});
+    }
+
+    _pruneMissingHistoryRows() {
+        const missing = this._historyRows.filter(row =>
+            row.capturePath && !Gio.File.new_for_path(row.capturePath).query_exists(null));
+        if (missing.length === 0)
+            return;
+        for (const row of missing) {
+            if (row.get_parent() === this._historyList)
+                this._historyList.remove(row);
+            this._historyEntries = this._historyEntries.filter(
+                entry => entry.path !== row.capturePath);
+        }
+        this._historyRows = this._historyRows.filter(row => !missing.includes(row));
+        if (this._historyRows.length === 0)
+            this._loadHistory();
+        else
+            this._syncHistoryHighlight();
+    }
+
+    _refreshHistoryRow(path) {
+        const row = this._historyRows.find(item => item.capturePath === path);
+        if (row) {
+            const entry = this._historyEntries.find(item => item.path === path) ??
+                {path, createdAt: row.createdAt};
+            this._updateHistoryMetaLabel(row, entry);
+            if (row.thumbnailPicture) {
+                this._loadThumbnailAsync(
+                    path, row.thumbnailPicture, row, this._historyLoadToken);
+            }
+        }
+        this._pruneMissingHistoryRows();
     }
 
     _loadThumbnailAsync(path, picture, row, token) {
@@ -980,8 +1050,14 @@ class EditorWindow extends Adw.ApplicationWindow {
                         return;
                     try {
                         const pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(pixResult);
-                        if (pixbuf)
+                        if (pixbuf) {
                             picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf));
+                            this._recordImageDimensions(path);
+                            this._updateHistoryMetaLabel(row, {
+                                path,
+                                createdAt: row.createdAt,
+                            });
+                        }
                     } catch (_decodeError) {
                         // Leave frame blank if thumbnail cannot be decoded.
                     }
@@ -1028,6 +1104,15 @@ class EditorWindow extends Adw.ApplicationWindow {
             return;
         }
         this._confirmDiscard(() => this._loadFile(path));
+    }
+
+    _isReadableImage(path) {
+        try {
+            const [format] = GdkPixbuf.Pixbuf.get_file_info(path);
+            return Boolean(format);
+        } catch (_error) {
+            return false;
+        }
     }
 
     _loadFile(path) {
@@ -1289,7 +1374,7 @@ class EditorWindow extends Adw.ApplicationWindow {
             this._knownDimensions.set(path, {width: saved.width, height: saved.height});
             this._canvas.markSaved(path);
             this._toast(t('saved'));
-            this._loadHistory();
+            this._refreshHistoryRow(path);
             return true;
         } catch (error) {
             if (isConflictError(error))
@@ -1332,7 +1417,7 @@ class EditorWindow extends Adw.ApplicationWindow {
                 this._knownDimensions.set(path, {width: saved.width, height: saved.height});
                 this._canvas.markSaved(path);
                 this._toast(t('saved'));
-                this._loadHistory();
+                this._refreshHistoryRow(path);
                 return true;
             } catch (error) {
                 this._showError(t('saveFailed'), error.message);
@@ -1423,7 +1508,7 @@ class EditorWindow extends Adw.ApplicationWindow {
                     });
                     this._canvas.markSaved(targetPath);
                     this._toast(t('savedAs', {name: GLib.path_get_basename(targetPath)}));
-                    this._loadHistory();
+                    this._refreshHistoryRow(targetPath);
                     resolve(true);
                 } catch (error) {
                     if (isConflictError(error) && targetPath) {

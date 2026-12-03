@@ -33,7 +33,8 @@ Ubuntu 24.04 / GNOME Shell 46 向けに、**Windows 11 の「切り取りツー�
 - **データを壊さない安全な保存設計**:
   - メモリ内 PNG エンコード＋アトミック置換で、書込失敗時の元ファイル破損を防ぎ、パーミッション（`0600` 等）やシンボリックリンクを維持
   - SVG / JPEG / WebP などの非 PNG 画像や一時キャプチャは `Ctrl + S` で元ファイルを壊さず「名前を付けて保存…」へ自動誘導
-  - 変更破棄の確認ダイアログ、複数ウィンドウ同時編集の ETag 競合検知、GNOME の `disable-save-to-disk` ポリシー準拠
+  - 変更破棄の確認ダイアログ、GNOME の `disable-save-to-disk` ポリシー準拠
+  - 複数ウィンドウ・複数プロセスでの同時編集に備え、保存直前にファイルの ETag を再照合して競合を検知します（検知できるのは同一ファイルへの編集内容の上書きで、外部アプリによる書き込みとの競合までは保証しません）
 
 ### 3. 設定画面（日本語・英語完全対応）
 - **押すだけで登録できるショートカット記録ダイアログ**（既定: `Shift + Super + S`、記録中のシステムショートカット抑制・キーボード移動対応）
@@ -85,7 +86,11 @@ curl -fsSL https://raw.githubusercontent.com/Aero123421/SimpleScreenShot/main/sc
 sh scripts/uninstall.sh
 ```
 
-リポジトリを手元に持っていない場合は、Extensions アプリから「Simple ScreenShot」を削除してください。
+リポジトリを手元に持っていない場合は、Extensions アプリから「Simple ScreenShot」を削除してください。この方法で拡張だけを削除した場合、オンラインインストール時に作成されるエディタの起動項目（`~/.local/share/applications/io.github.simple_screenshot.Editor.desktop`）は残るため、あわせて次のコマンドで削除してください:
+
+```bash
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.simple_screenshot.Editor.desktop"
+```
 
 ---
 
