@@ -112,8 +112,9 @@ function runSelfTest(inputPath, outputPath) {
     try {
         canvas.exportPng(outputPath, {expectedEtag: 'stale-etag-value'});
     } catch (error) {
-        etagRejected = error instanceof GLib.Error &&
-            error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG);
+        etagRejected = (error instanceof GLib.Error &&
+            error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG)) ||
+            error?.isEtagConflict === true;
     }
     assert(etagRejected, 'exportPng must reject stale ETag');
 
