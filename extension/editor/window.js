@@ -928,6 +928,7 @@ class EditorWindow extends Adw.ApplicationWindow {
 
             row.thumbnailPicture = picture;
             row.createdAt = entry.createdAt;
+            row.metaBox = box;
 
             this._loadThumbnailAsync(entry.path, picture, row, token);
 
@@ -938,17 +939,7 @@ class EditorWindow extends Adw.ApplicationWindow {
                 css_classes: ['caption-heading'],
             }));
 
-            const metaText = this._historyMetaText(entry);
-            if (metaText) {
-                const metaLabel = new Gtk.Label({
-                    label: metaText,
-                    ellipsize: Pango.EllipsizeMode.END,
-                    xalign: 0,
-                    css_classes: ['caption', 'meta-label'],
-                });
-                row.metaLabel = metaLabel;
-                box.append(metaLabel);
-            }
+            this._updateHistoryMetaLabel(row, entry);
 
             row.child = box;
             this._historyList.append(row);
@@ -973,16 +964,64 @@ class EditorWindow extends Adw.ApplicationWindow {
         return metaParts.join(' • ');
     }
 
+    _updateHistoryMetaLabel(row, entry) {
+        const metaText = this._historyMetaText(entry);
+        if (!metaText)
+            return;
+        if (!row.metaLabel) {
+            row.metaLabel = new Gtk.Label({
+                ellipsize: Pango.EllipsizeMode.END,
+                xalign: 0,
+                css_classes: ['caption', 'meta-label'],
+            });
+            row.metaBox?.append(row.metaLabel);
+        }
+        row.metaLabel.label = metaText;
+    }
+
+    _recordImageDimensions(path) {
+        let info;
+        try {
+            info = GdkPixbuf.Pixbuf.get_file_info(path);
+        } catch (_error) {
+            return;
+        }
+        const [format, width, height] = info;
+        if (!format || !width || !height)
+            return;
+        this._knownDimensions.set(path, {width, height});
+    }
+
+    _pruneMissingHistoryRows() {
+        const missing = this._historyRows.filter(row =>
+            row.capturePath && !Gio.File.new_for_path(row.capturePath).query_exists(null));
+        if (missing.length === 0)
+            return;
+        for (const row of missing) {
+            if (row.get_parent() === this._historyList)
+                this._historyList.remove(row);
+            this._historyEntries = this._historyEntries.filter(
+                entry => entry.path !== row.capturePath);
+        }
+        this._historyRows = this._historyRows.filter(row => !missing.includes(row));
+        if (this._historyRows.length === 0)
+            this._loadHistory();
+        else
+            this._syncHistoryHighlight();
+    }
+
     _refreshHistoryRow(path) {
         const row = this._historyRows.find(item => item.capturePath === path);
-        const entry = this._historyEntries.find(item => item.path === path);
-        if (!row || !entry)
-            return;
-        const metaText = this._historyMetaText(entry);
-        if (row.metaLabel && metaText)
-            row.metaLabel.label = metaText;
-        if (row.thumbnailPicture)
-            this._loadThumbnailAsync(path, row.thumbnailPicture, row, this._historyLoadToken);
+        if (row) {
+            const entry = this._historyEntries.find(item => item.path === path) ??
+                {path, createdAt: row.createdAt};
+            this._updateHistoryMetaLabel(row, entry);
+            if (row.thumbnailPicture) {
+                this._loadThumbnailAsync(
+                    path, row.thumbnailPicture, row, this._historyLoadToken);
+            }
+        }
+        this._pruneMissingHistoryRows();
     }
 
     _loadThumbnailAsync(path, picture, row, token) {
@@ -1013,18 +1052,11 @@ class EditorWindow extends Adw.ApplicationWindow {
                         const pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(pixResult);
                         if (pixbuf) {
                             picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf));
-                            this._knownDimensions.set(path, {
-                                width: pixbuf.width,
-                                height: pixbuf.height,
+                            this._recordImageDimensions(path);
+                            this._updateHistoryMetaLabel(row, {
+                                path,
+                                createdAt: row.createdAt,
                             });
-                            if (row.metaLabel) {
-                                const metaText = this._historyMetaText({
-                                    path,
-                                    createdAt: row.createdAt,
-                                });
-                                if (metaText)
-                                    row.metaLabel.label = metaText;
-                            }
                         }
                     } catch (_decodeError) {
                         // Leave frame blank if thumbnail cannot be decoded.
