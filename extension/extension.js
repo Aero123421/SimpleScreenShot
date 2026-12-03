@@ -260,7 +260,7 @@ export default class SimpleScreenshotExtension extends Extension {
 
     openEditorIfAvailable(filePath) {
         if (!Gio.File.new_for_path(filePath).query_exists(null)) {
-            Main.notify(t('captured'), t('captureMissingBody'));
+            Main.notify(t('openFailed'), t('captureMissingBody'));
             return;
         }
         this.openEditor(filePath);

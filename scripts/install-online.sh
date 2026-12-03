@@ -76,11 +76,14 @@ escaped_entry=$(escape_desktop_exec_arg "$extension_dir/editor/main.js")
 } > "$desktop_tmp"
 
 if ! gnome-extensions install --force "$download_dir/$archive_name"; then
-    printf '%s\n' "Could not install the extension; no files were changed." >&2
+    printf '%s\n' 'Could not install the extension; the editor launcher was not changed.' >&2
     exit 1
 fi
 
-mv "$desktop_tmp" "$desktop_file"
+if ! mv "$desktop_tmp" "$desktop_file"; then
+    printf '%s\n' "The extension was installed, but the editor launcher could not be written to $desktop_file." >&2
+    exit 1
+fi
 
 update-desktop-database "$applications_dir" 2>/dev/null || true
 
