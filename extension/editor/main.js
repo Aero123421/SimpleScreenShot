@@ -112,11 +112,13 @@ function runSelfTest(inputPath, outputPath) {
     try {
         canvas.exportPng(outputPath, {expectedEtag: 'stale-etag-value'});
     } catch (error) {
-        etagRejected = (error instanceof GLib.Error &&
-            error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.WRONG_ETAG)) ||
-            error?.isEtagConflict === true;
+        etagRejected = error?.isEtagConflict === true;
     }
-    assert(etagRejected, 'exportPng must reject stale ETag');
+    assert(etagRejected, 'exportPng must reject stale ETag before writing');
+
+    const untouched = GdkPixbuf.Pixbuf.new_from_file(outputPath);
+    assert(untouched.width === 930 && untouched.height === 520,
+        'A rejected save must leave the previous file intact');
 
     // Exclusive create check: Save As must reject a concurrently created destination.
     let exclusiveRejected = false;

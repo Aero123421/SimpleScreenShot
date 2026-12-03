@@ -458,8 +458,10 @@ export const ScreenshotCanvas = GObject.registerClass({
                 const info = file.query_info(
                     'etag::value', Gio.FileQueryInfoFlags.NONE, null);
                 currentEtag = info.get_etag();
-            } catch (_error) {
-                currentEtag = null;
+            } catch (error) {
+                if (!(error instanceof GLib.Error) ||
+                    !error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                    throw error;
             }
             if (currentEtag !== expectedEtag) {
                 const error = new Error(
